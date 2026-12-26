@@ -39,3 +39,18 @@ add_custom_target(qemu
     DEPENDS kernel
     USES_TERMINAL
 )
+
+enable_testing()
+add_test(
+    NAME qemu-boot
+    COMMAND ${CMAKE_COMMAND}
+        "-DKERNEL=$<TARGET_FILE:kernel>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu-boot.cmake"
+)
+set_tests_properties(qemu-boot PROPERTIES TIMEOUT 15)
+
+add_custom_target(check
+    COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+    DEPENDS kernel
+    USES_TERMINAL
+)

@@ -9,23 +9,38 @@ Currently designed for RISC-V, architecture abstraction planned.
 - CMake 3.20 or newer
 - Clang and LLD with RISC-V support
 - Ninja or Make
-- QEMU with `qemu-system-riscv64` (to boot)
+- QEMU with `qemu-system-riscv64` (to boot and test)
 
-## Build / Boot
+## Build, boot and test
 
-Configure and build the RV64 kernel:
+The helper configures CMake automatically and builds the RV64 kernel:
 ```sh
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/riscv64-clang.cmake
-cmake --build build
+./musinx
 ```
 
 The resulting image is `build/kernel.elf`.
 
-To boot with QEMU:
+To build and boot interactively with QEMU:
 ```sh
-cmake --build build --target qemu
+./musinx boot
 ```
 Exit QEMU by pressing Ctrl+A then X.
+
+To build and run the automated QEMU smoke test:
+```sh
+./musinx test
+```
+The test checks the boot messages, user-mode output, and expected page fault
+when user code reads kernel memory. The current kernel waits forever after
+reporting that fault, so the test stops QEMU after five seconds.
+
+The equivalent CMake commands are:
+```sh
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/riscv64-clang.cmake
+cmake --build build
+cmake --build build --target qemu  # interactive boot
+cmake --build build --target check # build and test
+```
 
 To clean build outputs:
 ```sh
