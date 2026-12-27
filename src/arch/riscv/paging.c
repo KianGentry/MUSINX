@@ -13,10 +13,10 @@
 #define KERNEL_BASE 0x80200000UL
 #define USER_TEXT_BASE 0x80400000UL
 #define USER_STACK_BASE 0x80600000UL
-#define TWO_MIB 0x200000UL
-
 static unsigned long root_table[512] __attribute__((aligned(4096)));
 static unsigned long level_one[512] __attribute__((aligned(4096)));
+static unsigned long user_text_table[512] __attribute__((aligned(4096)));
+static unsigned long user_stack_table[512] __attribute__((aligned(4096)));
 
 static unsigned long page_entry(unsigned long address) {
     return (address >> 12) << 10;
@@ -45,8 +45,10 @@ void paging_init(void) {
     // each level one entry maps 2mib memory
     root_table[2] = table_entry(level_one) | PTE_V;
     level_one[1] = page_entry(KERNEL_BASE) | kernel_perms;
-    level_one[2] = page_entry(USER_TEXT_BASE) | user_text_perms;
-    level_one[3] = page_entry(USER_STACK_BASE) | user_stack_perms;
+    level_one[2] = table_entry(user_text_table) | PTE_V;
+    level_one[3] = table_entry(user_stack_table) | PTE_V;
+    user_text_table[0] = page_entry(USER_TEXT_BASE) | user_text_perms;
+    user_stack_table[0] = page_entry(USER_STACK_BASE) | user_stack_perms;
 
     console_write("paging tables set up\n");
     unsigned long root = (unsigned long)root_table;
