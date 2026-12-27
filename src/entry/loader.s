@@ -19,8 +19,7 @@ _start:
     # start at the top of stack
     la sp, __kernel_stack_top
 
-    la t0, __kernel_stack_top
-    csrw sscratch, t0
+    csrw sscratch, zero
 
     # kernel.c
     call kernel_main

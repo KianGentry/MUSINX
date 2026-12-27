@@ -1,7 +1,7 @@
 .section .text.entry
 .globl bss_test_start
 bss_test_start:
-    # Poison every byte and protect the first byte after the range.
+    # poison every byte, protect the first byte after the range
     la t0, __bss_start
     la t1, __bss_end
     la t2, test_sbss_start

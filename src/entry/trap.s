@@ -19,19 +19,23 @@
 # 272(sp), stval
 
 trap_vector:
-    # sp = interrupted stack
-    # sscratch = __kernel_stack_top
-    # do NOT allocate trap frame onto user stack... or you DIE
+    # sscratch is zero in supervisor mode
     csrrw sp, sscratch, sp
+    beqz sp, supervisor_trap
 
-    # -288: space for 32 registers + 3 csrs
+    # route entry faults to the stackless handler
+    la sp, supervisor_trap
+    csrw stvec, sp
+    la sp, __kernel_stack_top
     addi sp, sp, -288
-
-    # save t0 
     sd t0, 40(sp)
-
-    csrr t0, sscratch
-    sd t0, 16(sp)  # save stack pointer at sp+16
+    csrrw t0, sscratch, zero
+    sd t0, 16(sp)
+    la t0, trap_vector
+    csrw stvec, t0
+    csrr t0, sstatus
+    andi t0, t0, 256
+    bnez t0, supervisor_trap
 
     # save every gp register (except x0)
     sd ra, 8(sp)
@@ -114,7 +118,9 @@ trap_vector:
     ld t0, 256(sp)
     csrw sepc, t0
 
-    # restore user t0 and switch stacks
+    # restore the user stack pointer and scratch register
+    ld t0, 16(sp)
+    csrw sscratch, t0
     ld t0, 40(sp)
     
     # remove frame, sp = __kernel_stack_top
@@ -126,4 +132,28 @@ trap_vector:
     csrrw sp, sscratch, sp
     sret
 
+.align 2
+supervisor_trap:
+    # avoid the interrupted stack and stop if diagnostics fault
+    csrw sscratch, zero
+    la t0, supervisor_halt
+    csrw stvec, t0
+    la t0, supervisor_message
+1:
+    lbu a0, 0(t0)
+    beqz a0, supervisor_halt
+    li a7, 1
+    ecall
+    addi t0, t0, 1
+    j 1b
+
+.align 2
+supervisor_halt:
+    wfi
+    j supervisor_halt
+
 .size trap_vector, . - trap_vector
+
+.section .rodata
+supervisor_message:
+    .asciz "kernel: supervisor trap\n"

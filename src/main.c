@@ -31,13 +31,13 @@ static inline void enter_user_mode(void (*entry)(void)) {
 
     __asm__ volatile("csrr %0, sstatus" : "=r"(status));
 
-    status &= ~(1UL << 8); // clear SPP bit to enter user mode
+    // enter user mode with supervisor interrupts disabled
+    status &= ~((1UL << 8) | (1UL << 1));
 
-    // set the trap vector to the user entry point
     __asm__ volatile(
+        "csrw sstatus, %2\n"
         "csrw sscratch, %0\n"
         "mv sp, %1\n"
-        "csrw sstatus, %2\n"
         "csrw sepc, %3\n"
         "sret"
         :
@@ -61,14 +61,10 @@ static USER_TEXT void user(void) {
 }
 
 void kernel_main(void) {
-    extern char __kernel_stack_top[];
     console_write("MUSINX\n");
 
     console_write("set trap\n");
     set_trap_vector(trap_vector);
-
-    // temp sscratch initialisation
-    __asm__ volatile("csrw sscratch, %0" : : "r"(__kernel_stack_top) : "memory");
 
     console_write("start paging\n");
     paging_init();

@@ -11,7 +11,7 @@ Physical hardware is not a supported target yet.
 ## Boot
 
 1. Firmware enters [`_start`](../src/entry/loader.s). It clears `.bss`,
-   sets the stack and `sscratch` to `__kernel_stack_top`, then calls
+   sets the stack to `__kernel_stack_top` and clears `sscratch`, then calls
    `kernel_main`.
 2. [`kernel_main`](../src/main.c) prints the banner, installs `trap_vector` in
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
@@ -48,11 +48,13 @@ executable. There are no per-task address spaces or guard pages. After writing
 
 ## Traps
 
-[`trap_vector`](../src/entry/trap.s) swaps `sp` with `sscratch`, saves the
-general registers and `sepc`, `scause`, and `stval` in a 288-byte stack frame,
-then calls `trap_handle`. Register slots follow their RISC-V register numbers;
-slot zero is reserved. The handler may update saved `a0` or `sepc` before the
-assembly restores registers, swaps stacks back, and executes `sret`.
+[`trap_vector`](../src/entry/trap.s) uses `sscratch` to save the user stack
+pointer. It temporarily routes entry faults to the supervisor handler, then
+uses the fixed kernel stack to save the general registers and `sepc`, `scause`,
+and `stval` in a 288-byte frame. It clears `sscratch`, restores the trap
+vector, then calls `trap_handle`. Register slots follow their RISC-V register
+numbers, slot zero is reserved. The handler may update saved `a0` or `sepc`
+before the assembly restores registers and executes `sret`.
 
 | `scause` | Behavior |
 | --- | --- |
@@ -61,9 +63,11 @@ assembly restores registers, swaps stacks back, and executes `sret`.
 | 12, 13, 15 | Print `kernel: page fault`, then report the trap and wait. |
 | Other | Report `scause`, `sepc`, and `stval`, then wait. |
 
-The stack swap assumes a trap from user mode and is not safe for nested or
-supervisor-mode traps. The breakpoint handler always advances four bytes,
-including for a compressed two-byte `ebreak`.
+During supervisor execution `sscratch` is zero, supervisor and nested traps
+print `kernel: supervisor trap` through SBI and halt without using the
+interrupted stack. If printing faults, the kernel halts without further
+diagnostics. The breakpoint handler always advances four bytes, including for a
+compressed two-byte `ebreak`.
 
 ## Syscalls and console
 
