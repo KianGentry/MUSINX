@@ -1,6 +1,6 @@
 ![MUSINX](docs/musinx-logo-1.png)
 
-A public-domain RISC-V microkernel prototype.
+A RISC-V microkernel prototype, focused on minimalism.
 
 ```sh
 ./musinx       # build
@@ -13,4 +13,4 @@ A public-domain RISC-V microkernel prototype.
 - [Build, boot and test](docs/build.md)
 - [Kernel design and interfaces](docs/kernel.md)
 
-See [UNLICENSE](UNLICENSE) for license terms.
+See [LICENSE](LICENSE) for licence terms.
