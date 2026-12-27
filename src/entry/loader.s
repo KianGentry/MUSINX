@@ -8,6 +8,14 @@
 
 # set stack, jump to kernel_main
 _start:
+    la t0, __bss_start
+    la t1, __bss_end
+1:
+    bgeu t0, t1, 2f
+    sb zero, 0(t0)
+    addi t0, t0, 1
+    j 1b
+2:
     # start at the top of stack
     la sp, __kernel_stack_top
 
@@ -18,9 +26,9 @@ _start:
     call kernel_main
 
 # if kernel_main returns
-1:
+3:
     wfi
     # wait for interrupt in a loop
-    j 1b
+    j 3b
 
 .size _start, . - _start

@@ -12,14 +12,19 @@ endif()
 
 string(REPLACE "\r\n" "\n" output "${output}")
 set(remaining "${output}")
-foreach(expected IN ITEMS
-    "MUSINX\n"
-    "satp written\n"
-    "entering user mode\nHi\n"
-    "kernel: page fault\n"
-    "scause: 0x000000000000000d\n"
-    "stval: 0x0000000080200000\n"
-)
+if(BSS_TEST)
+    set(expected_output "bss: pass\n")
+else()
+    set(expected_output
+        "MUSINX\n"
+        "satp written\n"
+        "entering user mode\nHi\n"
+        "kernel: page fault\n"
+        "scause: 0x000000000000000d\n"
+        "stval: 0x0000000080200000\n"
+    )
+endif()
+foreach(expected IN LISTS expected_output)
     string(FIND "${remaining}" "${expected}" position)
     if(position EQUAL -1)
         message(FATAL_ERROR "Missing or out-of-order QEMU output: ${expected}\n${output}\n${error}")

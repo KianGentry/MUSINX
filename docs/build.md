@@ -35,9 +35,9 @@ ctest --test-dir build --output-on-failure
 cmake --build build --target clean
 ```
 
-`qemu` and `check` build the kernel before running. `clean` removes generated
-build outputs; it does not remove the CMake configuration. Run the build before
-invoking `ctest` directly.
+`qemu` builds the kernel; `check` builds the kernel and test image before
+running. `clean` removes generated build outputs; it does not remove the CMake
+configuration. Run `check` before invoking `ctest` directly.
 
 ## Smoke test
 
@@ -50,3 +50,7 @@ The user program deliberately reads kernel memory. The fault handler prints
 diagnostics and waits indefinitely, so the test expects QEMU to time out after
 five seconds. An early QEMU exit or missing output fails the test. This checks
 one boot and protection path, not fault recovery or other hardware.
+
+The `.bss` test boots a separate image that fills `.bss` with nonzero bytes,
+enters the normal startup code, and checks that every byte is zero without
+overwriting the next byte. It also checks an odd-sized region and `.sbss`.

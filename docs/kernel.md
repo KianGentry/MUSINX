@@ -10,8 +10,9 @@ Physical hardware is not a supported target yet.
 
 ## Boot
 
-1. Firmware enters [`_start`](../src/entry/loader.s). It sets the stack and
-   `sscratch` to `__kernel_stack_top`, then calls `kernel_main`.
+1. Firmware enters [`_start`](../src/entry/loader.s). It clears `.bss`,
+   sets the stack and `sscratch` to `__kernel_stack_top`, then calls
+   `kernel_main`.
 2. [`kernel_main`](../src/main.c) prints the banner, installs `trap_vector` in
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
 3. `sret` enters the user function. It prints `Hi` through three syscalls,
@@ -19,9 +20,9 @@ Physical hardware is not a supported target yet.
 4. The trap handler prints the fault and waits in a `wfi` loop. There is no
    return to the user function after that fault.
 
-The entry code does not clear `.bss`, initialize `gp`, or coordinate multiple
-harts. The current boot relies on the firmware/loader environment and is not
-a general multi-hart startup path.
+The entry code does not initialize `gp` or coordinate multiple harts. The
+current boot relies on the firmware/loader environment and is not a general
+multi-hart startup path.
 
 ## Memory
 
