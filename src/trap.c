@@ -20,11 +20,6 @@ void trap_handle(struct trap_frame *frame) {
         return;
     }
 
-    if (frame->scause == 3) {
-        frame->sepc += 4; // advance past the ebreak instruction
-        return;
-    }
-
     if (frame->scause == 12 || frame->scause == 13 || frame->scause == 15) {
         console_write("kernel: page fault\n");
         trap_unhandled(frame);

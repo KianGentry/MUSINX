@@ -59,15 +59,14 @@ before the assembly restores registers and executes `sret`.
 | `scause` | Behavior |
 | --- | --- |
 | 8 | Dispatch a user `ecall`; advance `sepc` by 4. |
-| 3 | Advance `sepc` by 4 and return. |
+| 3 | Report the breakpoint and wait. |
 | 12, 13, 15 | Print `kernel: page fault`, then report the trap and wait. |
 | Other | Report `scause`, `sepc`, and `stval`, then wait. |
 
 During supervisor execution `sscratch` is zero, supervisor and nested traps
 print `kernel: supervisor trap` through SBI and halt without using the
 interrupted stack. If printing faults, the kernel halts without further
-diagnostics. The breakpoint handler always advances four bytes, including for a
-compressed two-byte `ebreak`.
+diagnostics. Both compressed and uncompressed breakpoints stop the kernel.
 
 ## Syscalls and console
 
