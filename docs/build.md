@@ -1,0 +1,52 @@
+# Build, boot and test
+
+## Requirements
+
+- CMake 3.20 or newer, and Ninja or Make.
+- Clang and LLD with RISC-V support.
+- `qemu-system-riscv64` with firmware providing legacy SBI console output, for
+  booting and testing.
+
+The build targets `riscv64-unknown-elf`, `rv64imac`, and the `lp64` ABI. It
+uses freestanding C, `-O2`, and [linker.ld](../linker.ld). The configured
+runtime target is QEMU `virt` in supervisor mode, using its default firmware.
+
+## Commands
+
+Run from the repository root:
+
+```sh
+./musinx        # configure and build build/kernel.elf
+./musinx build  # same as above
+./musinx boot   # configure, build and run QEMU
+./musinx test   # configure, build and run the smoke test
+```
+
+Exit interactive QEMU with `Ctrl+A`, then `X`.
+
+The equivalent CMake commands are:
+
+```sh
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/riscv64-clang.cmake
+cmake --build build
+cmake --build build --target qemu
+cmake --build build --target check
+ctest --test-dir build --output-on-failure
+cmake --build build --target clean
+```
+
+`qemu` and `check` build the kernel before running. `clean` removes generated
+build outputs; it does not remove the CMake configuration. Run the build before
+invoking `ctest` directly.
+
+## Smoke test
+
+[qemu-boot.cmake](../tests/qemu-boot.cmake) runs QEMU with `-machine virt`,
+`-nographic`, and the built ELF. It checks, in order, for the kernel banner,
+paging activation, `Hi` from user mode, and a load page fault
+(`scause=13`, `stval=0x80200000`).
+
+The user program deliberately reads kernel memory. The fault handler prints
+diagnostics and waits indefinitely, so the test expects QEMU to time out after
+five seconds. An early QEMU exit or missing output fails the test. This checks
+one boot and protection path, not fault recovery or other hardware.
