@@ -10,12 +10,16 @@ SECTIONS
 		*(.text .text.*)
 	}
 
-	.rodata : ALIGN(8) {
-		*(.rodata .rodata.*)
+	. = ALIGN(0x1000);
+	__kernel_rodata_start = .;
+	.rodata : {
+		*(.rodata .rodata.* .srodata .srodata.*)
 	}
 
-	.data : ALIGN(8) {
-		*(.data .data.*)
+	. = ALIGN(0x1000);
+	__kernel_data_start = .;
+	.data : {
+		*(.data .data.* .sdata .sdata.*)
 	}
 
 	.bss : ALIGN(8) {

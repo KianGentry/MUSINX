@@ -32,18 +32,20 @@ user stack to 2 MiB boundaries. The additional stack is currently unused.
 The linker checks that the kernel and user regions fit the fixed mappings.
 
 [`paging_init`](../src/arch/riscv/paging.c) installs Sv39 identity mappings
-using one root table, one level-one table and two user level-zero tables.
+using one root table, one level-one table and three level-zero tables.
 
-| Address range | Contents | Permissions |
+| Address range | Contents | Supervisor or user permissions |
 | --- | --- | --- |
-| `0x80200000`-`0x803fffff` | Kernel | Supervisor read, write, execute |
+| `0x80200000` to `__kernel_rodata_start` | Kernel code | Supervisor read, execute |
+| `__kernel_rodata_start` to `__kernel_data_start` | Kernel read-only data | Supervisor read |
+| `__kernel_data_start` to `0x803fffff` | Kernel data, stacks and remaining region | Supervisor read, write |
 | `0x80400000`-`0x80400fff` | User text | User read, execute |
 | `0x80600000`-`0x80600fff` | User stack | User read, write |
 
-The kernel mapping is a 2 MiB page and is writable and executable. Each user
-mapping is one 4 KiB page, addresses outside these pages are unmapped. There
-are no per-task address spaces. After writing `satp`, the kernel executes
-`sfence.vma`.
+The linker aligns kernel code, read-only data and writable data to 4 KiB
+boundaries. The first two ranges exclude their end addresses. All mappings use
+4 KiB pages, user addresses outside the listed pages are unmapped. There are no
+per-task address spaces. After writing `satp`, the kernel executes `sfence.vma`.
 
 ## Traps
 
