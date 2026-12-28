@@ -2,6 +2,7 @@
 #include "trap.h"
 #include "drivers/console.h"
 #include "syscalls.h"
+#include "arch/riscv/task.h"
 
 void trap_handle(struct trap_frame *frame) {
 /*
@@ -15,8 +16,13 @@ void trap_handle(struct trap_frame *frame) {
         unsigned long number = frame->registers[17]; // a7 is the 18th register (index 17)
         unsigned long argument = frame->registers[10]; // a0 is the 11th register (index 10)
 
-        frame->registers[10] = syscall_dispatch(number, argument);
         frame->sepc += 4; // advance past the ecall instruction
+        if (number == SYSCALL_YIELD) {
+            frame->registers[10] = 0;
+            task_yield(frame);
+        } else {
+            frame->registers[10] = syscall_dispatch(number, argument);
+        }
         return;
     }
 

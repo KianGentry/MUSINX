@@ -3,9 +3,9 @@
 ## Scope
 
 MUSINX is an RV64 supervisor-mode prototype for QEMU `virt` and SBI firmware.
-It demonstrates paging, a user-mode transition, a console syscall, and a
-protection fault. It has no scheduler, IPC, task lifecycle, allocator, timer
-or interrupt dispatch, device discovery, RV32 or embedded board support.
+It demonstrates paging, two fixed cooperative user tasks, console output and a
+protection fault. It has no preemption, IPC, dynamic task lifecycle, allocator,
+timer or interrupt dispatch, device discovery, RV32 or embedded board support.
 Physical hardware is not a supported target yet.
 
 ## Boot
@@ -15,10 +15,11 @@ Physical hardware is not a supported target yet.
    `kernel_main`.
 2. [`kernel_main`](../src/main.c) prints the banner, installs `trap_vector` in
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
-3. `sret` enters the user function. It prints `Hi` through three syscalls,
-   then reads `0x80200000`, causing the expected load page fault.
-4. The trap handler prints the fault and waits in a `wfi` loop. There is no
-   return to the user function after that fault.
+3. `sret` enters the first user task. The tasks take turns printing `A` and
+   `B`, checking that their stacks retain different values.
+4. After `ABABAB`, the first task reads `0x80601000`, the physical address of
+   the second stack. This address is unmapped for user access. The handler
+   prints the load page fault and waits in a `wfi` loop, stopping both tasks.
 
 The entry code does not initialize `gp` or coordinate multiple harts. The
 current boot relies on the firmware/loader environment and is not a general
@@ -27,12 +28,13 @@ multi-hart startup path.
 ## Memory
 
 [linker.ld](../linker.ld) places the kernel at `0x80200000`, reserves a 4 KiB
-kernel stack and an additional 16 KiB stack, and aligns user text and a 4 KiB
-user stack to 2 MiB boundaries. The additional stack is currently unused.
+kernel stack and an additional 16 KiB stack. It reserves one 4 KiB user text
+page and two 4 KiB physical user stack pages. The additional kernel stack is
+currently unused.
 The linker checks that the kernel and user regions fit the fixed mappings.
 
-[`paging_init`](../src/arch/riscv/paging.c) installs Sv39 identity mappings
-using one root table, one level-one table and three level-zero tables.
+[`paging_init`](../src/arch/riscv/paging.c) creates two Sv39 address spaces.
+They share kernel and user text mappings, each has its own user stack mapping.
 
 | Address range | Contents | Supervisor or user permissions |
 | --- | --- | --- |
@@ -40,12 +42,25 @@ using one root table, one level-one table and three level-zero tables.
 | `__kernel_rodata_start` to `__kernel_data_start` | Kernel read-only data | Supervisor read |
 | `__kernel_data_start` to `0x803fffff` | Kernel data, stacks and remaining region | Supervisor read, write |
 | `0x80400000`-`0x80400fff` | User text | User read, execute |
-| `0x80600000`-`0x80600fff` | User stack | User read, write |
+| `0x80600000`-`0x80600fff` | Current task user stack | User read, write |
 
 The linker aligns kernel code, read-only data and writable data to 4 KiB
 boundaries. The first two ranges exclude their end addresses. All mappings use
-4 KiB pages, user addresses outside the listed pages are unmapped. There are no
-per-task address spaces. After writing `satp`, the kernel executes `sfence.vma`.
+4 KiB pages, user addresses outside the listed pages are unmapped. The first
+stack maps physical `0x80600000`, the second maps physical `0x80601000`.
+Both appear at virtual `0x80600000` in their respective address spaces.
+Switching `satp` is followed by `sfence.vma`.
+
+## Tasks
+
+[`task.c`](../src/arch/riscv/task.c) stores registers and the return address for
+two fixed tasks. The first task starts directly, the second starts on the first
+yield. A yield saves the current trap frame, selects the other task, restores
+its frame and activates its address space. The tasks share read-only user code
+and have separate writable stacks.
+
+Scheduling is cooperative and single hart. Tasks cannot be created or stopped,
+and a user fault currently stops the whole kernel.
 
 ## Traps
 
@@ -77,6 +92,7 @@ The return value replaces `a0`.
 | Number | Call | Result |
 | --- | --- | --- |
 | 1 | `SYSCALL_PUTCHAR`: write the character in `a0` | `0` |
+| 2 | `SYSCALL_YIELD`: switch to the other task | `0` when resumed |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI

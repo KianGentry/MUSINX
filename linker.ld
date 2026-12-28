@@ -51,11 +51,16 @@ SECTIONS
 	__user_stack_bottom = .;
 	. += 4096;
 	__user_stack_top = .;
+	__second_stack_bottom = .;
+	. += 4096;
+	__second_stack_top = .;
 
 	ASSERT(__user_text_start == 0x80400000, "kernel exceeds its mapping")
 	ASSERT(__user_text_end <= __user_text_start + 0x1000, "user text exceeds its mapping")
 	ASSERT(__user_stack_bottom == 0x80600000, "user stack is outside its mapping")
 	ASSERT(__user_stack_top - __user_stack_bottom == 0x1000, "user stack exceeds its mapping")
+	ASSERT(__second_stack_bottom == 0x80601000, "second stack is outside its mapping")
+	ASSERT(__second_stack_top - __second_stack_bottom == 0x1000, "second stack exceeds its mapping")
 
 	/DISCARD/ : {
 		*(.eh_frame .comment)

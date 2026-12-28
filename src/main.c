@@ -3,8 +3,12 @@
 #include "drivers/console.h"
 #include "syscalls.h"
 #include "arch/riscv/paging.h"
+#include "arch/riscv/task.h"
 
 #define USER_TEXT __attribute__((section(".user.text")))
+
+extern char __user_stack_bottom[];
+extern char __user_stack_top[];
 
 static USER_TEXT void user_putchar(char character) {
     register unsigned long argument __asm__("a0") = character;
@@ -13,6 +17,17 @@ static USER_TEXT void user_putchar(char character) {
         "ecall" 
         : "+r"(argument)
         : "r"(number) 
+        : "memory"
+    );
+}
+
+static USER_TEXT void user_yield(void) {
+    register unsigned long argument __asm__("a0") = 0;
+    register unsigned long number __asm__("a7") = SYSCALL_YIELD;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument)
+        : "r"(number)
         : "memory"
     );
 }
@@ -27,7 +42,6 @@ static USER_TEXT void user_read_kernel_memory(void) {
 static inline void enter_user_mode(void (*entry)(void)) {
     unsigned long status;
     extern char __kernel_stack_top[];
-    extern char __user_stack_top[];
 
     __asm__ volatile("csrr %0, sstatus" : "=r"(status));
 
@@ -50,14 +64,42 @@ static inline void enter_user_mode(void (*entry)(void)) {
     __builtin_unreachable();
 }
 
-// user mode test func
-static USER_TEXT void user(void) {
+static USER_TEXT void user_check_stack(unsigned long expected) {
+    volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
+    if (*marker != expected) {
+        user_putchar('!');
+        user_read_kernel_memory();
+    }
+}
 
-    user_putchar('H');
-    user_putchar('i');
+static USER_TEXT void user_first(void) {
+    volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
+    *marker = 'A';
+
+    for (unsigned int i = 0; i < 3; i++) {
+        user_check_stack('A');
+        user_putchar('A');
+        user_yield();
+    }
     user_putchar('\n');
 
-    user_read_kernel_memory();
+    volatile unsigned long *other_stack = (volatile unsigned long *)__user_stack_top;
+    (void)*other_stack;
+    user_putchar('!');
+    for (;;) {
+        user_yield();
+    }
+}
+
+static USER_TEXT void user_second(void) {
+    volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
+    *marker = 'B';
+
+    for (;;) {
+        user_check_stack('B');
+        user_putchar('B');
+        user_yield();
+    }
 }
 
 void kernel_main(void) {
@@ -68,9 +110,10 @@ void kernel_main(void) {
 
     console_write("start paging\n");
     paging_init();
+    task_init(user_second);
 
     console_write("entering user mode\n");
-    enter_user_mode(user);
+    enter_user_mode(user_first);
     console_write("returned from user mode\n");
 
     // sleep, wait for interrupt

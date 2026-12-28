@@ -26,6 +26,7 @@ add_executable(kernel
     src/trap.c
     src/drivers/console.c
     src/arch/riscv/riscv.c
+    src/arch/riscv/task.c
     src/syscalls.c
     src/arch/riscv/paging.c
 )

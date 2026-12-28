@@ -18,10 +18,10 @@ else()
     set(expected_output
         "MUSINX\n"
         "satp written\n"
-        "entering user mode\nHi\n"
+        "entering user mode\nABABAB\n"
         "kernel: page fault\n"
         "scause: 0x000000000000000d\n"
-        "stval: 0x0000000080200000\n"
+        "stval: 0x0000000080601000\n"
     )
 endif()
 foreach(expected IN LISTS expected_output)

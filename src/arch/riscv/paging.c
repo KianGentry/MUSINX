@@ -1,4 +1,5 @@
 #include "arch/riscv/paging.h"
+#include "arch/riscv/task.h"
 #include "drivers/console.h"
 
 #define PTE_V (1UL << 0)
@@ -14,11 +15,11 @@
 #define USER_TEXT_BASE 0x80400000UL
 #define USER_STACK_BASE 0x80600000UL
 
-static unsigned long root_table[512] __attribute__((aligned(4096)));
-static unsigned long level_one[512] __attribute__((aligned(4096)));
+static unsigned long root_table[TASK_COUNT][512] __attribute__((aligned(4096)));
+static unsigned long level_one[TASK_COUNT][512] __attribute__((aligned(4096)));
 static unsigned long kernel_table[512] __attribute__((aligned(4096)));
 static unsigned long user_text_table[512] __attribute__((aligned(4096)));
-static unsigned long user_stack_table[512] __attribute__((aligned(4096)));
+static unsigned long user_stack_table[TASK_COUNT][512] __attribute__((aligned(4096)));
 
 static unsigned long page_entry(unsigned long address) {
     return (address >> 12) << 10;
@@ -28,8 +29,9 @@ static unsigned long table_entry(unsigned long *table) {
     return ((unsigned long)table >> 12) << 10;
 }
 
-static inline void write_satp(unsigned long value) {
-    console_write("about to write satp\n");
+void paging_activate(unsigned int task) {
+    unsigned long root = (unsigned long)root_table[task];
+    unsigned long value = SATP_MODE_SV39 | (root >> 12);
 
     __asm__ volatile("csrw satp, %0\n"
         "sfence.vma\n"
@@ -49,10 +51,13 @@ void paging_init(void) {
 
     // 0x80000000 in slot 2 in root table
     // each level one entry maps 2mib memory
-    root_table[2] = table_entry(level_one) | PTE_V;
-    level_one[1] = table_entry(kernel_table) | PTE_V;
-    level_one[2] = table_entry(user_text_table) | PTE_V;
-    level_one[3] = table_entry(user_stack_table) | PTE_V;
+    for (unsigned int task = 0; task < TASK_COUNT; task++) {
+        root_table[task][2] = table_entry(level_one[task]) | PTE_V;
+        level_one[task][1] = table_entry(kernel_table) | PTE_V;
+        level_one[task][2] = table_entry(user_text_table) | PTE_V;
+        level_one[task][3] = table_entry(user_stack_table[task]) | PTE_V;
+        user_stack_table[task][0] = page_entry(USER_STACK_BASE + task * 4096UL) | user_stack_perms;
+    }
 
     for (unsigned long i = 0; i < 512; i++) {
         unsigned long address = KERNEL_BASE + i * 4096;
@@ -66,15 +71,14 @@ void paging_init(void) {
     }
 
     user_text_table[0] = page_entry(USER_TEXT_BASE) | user_text_perms;
-    user_stack_table[0] = page_entry(USER_STACK_BASE) | user_stack_perms;
-
     console_write("paging tables set up\n");
-    unsigned long root = (unsigned long)root_table;
+    unsigned long root = (unsigned long)root_table[0];
 
     console_write("root[2]: ");
-    console_write_hex(root_table[2]);
+    console_write_hex(root_table[0][2]);
     console_write("root: ");
     console_write_hex(root);
-    write_satp(SATP_MODE_SV39 | (root >> 12));
+    console_write("about to write satp\n");
+    paging_activate(0);
     console_write("satp written\n");
 }
