@@ -70,7 +70,8 @@ runnable tasks remain.
 transfer one machine word. A call blocks if that peer has not issued the
 opposite operation. Invalid or stopped task IDs return `-1`. Tasks blocked on
 a peer receive `-1` when that peer stops. There are no buffers, queues, task
-creation, copy arguments or endpoint permissions yet.
+creation or copy arguments yet. Task IDs are direct global names and currently
+grant access to every valid peer, so the kernel has no endpoint permissions.
 
 ## Traps
 
