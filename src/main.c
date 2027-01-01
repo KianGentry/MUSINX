@@ -32,6 +32,17 @@ static USER_TEXT void user_yield(void) {
     );
 }
 
+static USER_TEXT void user_exit(void) {
+    register unsigned long argument __asm__("a0") = 0;
+    register unsigned long number __asm__("a7") = SYSCALL_EXIT;
+    __asm__ volatile(
+        "ecall"
+        :
+        : "r"(argument), "r"(number)
+        : "memory"
+    );
+}
+
 static USER_TEXT void user_read_kernel_memory(void) {
     volatile unsigned long *kernel_word =
         (volatile unsigned long *)0x80200000UL;
@@ -86,20 +97,19 @@ static USER_TEXT void user_first(void) {
     volatile unsigned long *other_stack = (volatile unsigned long *)__user_stack_top;
     (void)*other_stack;
     user_putchar('!');
-    for (;;) {
-        user_yield();
-    }
+    user_exit();
 }
 
 static USER_TEXT void user_second(void) {
     volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
     *marker = 'B';
 
-    for (;;) {
+    for (unsigned int i = 0; i < 3; i++) {
         user_check_stack('B');
         user_putchar('B');
         user_yield();
     }
+    user_exit();
 }
 
 void kernel_main(void) {

@@ -19,9 +19,10 @@ else()
         "MUSINX\n"
         "satp written\n"
         "entering user mode\nABABAB\n"
-        "kernel: page fault\n"
+        "kernel: task fault\n"
         "scause: 0x000000000000000d\n"
         "stval: 0x0000000080601000\n"
+        "kernel: no runnable tasks\n"
     )
 endif()
 foreach(expected IN LISTS expected_output)

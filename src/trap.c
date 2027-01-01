@@ -4,6 +4,25 @@
 #include "syscalls.h"
 #include "arch/riscv/task.h"
 
+static void stop_task(struct trap_frame *frame) {
+    if (task_stop(frame)) {
+        return;
+    }
+    console_write("kernel: no runnable tasks\n");
+    for (;;) {
+        wfi();
+    }
+}
+
+static void report_trap(struct trap_frame *frame) {
+    console_write("scause: ");
+    console_write_hex(frame->scause);
+    console_write("sepc: ");
+    console_write_hex(frame->sepc);
+    console_write("stval: ");
+    console_write_hex(frame->stval);
+}
+
 void trap_handle(struct trap_frame *frame) {
 /*
     console_write("trap scause: ");
@@ -20,6 +39,8 @@ void trap_handle(struct trap_frame *frame) {
         if (number == SYSCALL_YIELD) {
             frame->registers[10] = 0;
             task_yield(frame);
+        } else if (number == SYSCALL_EXIT) {
+            stop_task(frame);
         } else {
             frame->registers[10] = syscall_dispatch(number, argument);
         }
@@ -27,8 +48,10 @@ void trap_handle(struct trap_frame *frame) {
     }
 
     if (frame->scause == 12 || frame->scause == 13 || frame->scause == 15) {
-        console_write("kernel: page fault\n");
-        trap_unhandled(frame);
+        console_write("kernel: task fault\n");
+        report_trap(frame);
+        stop_task(frame);
+        return;
     }
 
     trap_unhandled(frame);
@@ -36,12 +59,7 @@ void trap_handle(struct trap_frame *frame) {
 
 void trap_unhandled(struct trap_frame *frame) {
     console_write("kernel: unexpected trap\n");
-    console_write("scause: ");
-    console_write_hex(frame->scause);
-    console_write("sepc: ");
-    console_write_hex(frame->sepc);
-    console_write("stval: ");
-    console_write_hex(frame->stval);
+    report_trap(frame);
 
     for (;;) {
         wfi();

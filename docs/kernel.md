@@ -19,7 +19,8 @@ Physical hardware is not a supported target yet.
    `B`, checking that their stacks retain different values.
 4. After `ABABAB`, the first task reads `0x80601000`, the physical address of
    the second stack. This address is unmapped for user access. The handler
-   prints the load page fault and waits in a `wfi` loop, stopping both tasks.
+   stops the faulting task. The second task resumes and exits normally. The
+   kernel waits in a `wfi` loop when no tasks remain.
 
 The entry code does not initialize `gp` or coordinate multiple harts. The
 current boot relies on the firmware/loader environment and is not a general
@@ -55,12 +56,14 @@ Switching `satp` is followed by `sfence.vma`.
 
 [`task.c`](../src/arch/riscv/task.c) stores registers and the return address for
 two fixed tasks. The first task starts directly, the second starts on the first
-yield. A yield saves the current trap frame, selects the other task, restores
-its frame and activates its address space. The tasks share read-only user code
-and have separate writable stacks.
+yield. A yield saves the current trap frame, selects the next runnable task,
+restores its frame and activates its address space. Exit and user page faults
+clear the current task from the runnable mask before selecting another task.
+The tasks share read-only user code and have separate writable stacks.
 
-Scheduling is cooperative and single hart. Tasks cannot be created or stopped,
-and a user fault currently stops the whole kernel.
+Scheduling is cooperative and single hart. Tasks cannot be created. A task
+stops after `SYSCALL_EXIT` or a user page fault. The kernel halts when no
+runnable tasks remain.
 
 ## Traps
 
@@ -76,7 +79,7 @@ before the assembly restores registers and executes `sret`.
 | --- | --- |
 | 8 | Dispatch a user `ecall`; advance `sepc` by 4. |
 | 3 | Report the breakpoint and wait. |
-| 12, 13, 15 | Print `kernel: page fault`, then report the trap and wait. |
+| 12, 13, 15 | Report the fault, stop the task and schedule another. |
 | Other | Report `scause`, `sepc`, and `stval`, then wait. |
 
 During supervisor execution `sscratch` is zero, supervisor and nested traps
@@ -93,6 +96,7 @@ The return value replaces `a0`.
 | --- | --- | --- |
 | 1 | `SYSCALL_PUTCHAR`: write the character in `a0` | `0` |
 | 2 | `SYSCALL_YIELD`: switch to the other task | `0` when resumed |
+| 3 | `SYSCALL_EXIT`: stop the calling task | Does not return |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI
