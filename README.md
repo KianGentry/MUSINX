@@ -1,4 +1,8 @@
-![MUSINX](docs/musinx-logo-1.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/banner-light.png">
+  <img alt="MUSINX" src="./docs/banner-dark.png">
+</picture>
 
 A RISC-V microkernel prototype, focused on minimalism.
 
