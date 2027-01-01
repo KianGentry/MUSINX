@@ -7,23 +7,31 @@ struct capability {
     unsigned char rights;
 };
 
+struct fault {
+    unsigned long cause;
+    unsigned long program_counter;
+    unsigned long value;
+};
+
 static struct trap_frame tasks[TASK_COUNT];
+static struct fault faults[TASK_COUNT];
 static struct capability capabilities[TASK_COUNT][CAP_COUNT] = {
-    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND | CAP_RIGHT_DELEGATE},
-     {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
-    {{CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_RECEIVE},
-     {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
-    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND},
-     {CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_SEND}},
+    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND | CAP_RIGHT_DELEGATE}, {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
+    {{CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_RECEIVE}, {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
+    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND}, {CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_SEND}},
 };
 static unsigned int current_task;
 static unsigned int runnable = (1U << TASK_COUNT) - 1;
 static unsigned int sending;
 static unsigned int receiving;
+static unsigned int waiting_for_fault;
+static unsigned int pending_fault;
 static unsigned int send_to[TASK_COUNT];
 static unsigned int receive_from[TASK_COUNT];
+static unsigned int fault_from[TASK_COUNT];
 static unsigned int send_slot[TASK_COUNT];
 static unsigned int receive_slot[TASK_COUNT];
+static unsigned int fault_slot[TASK_COUNT];
 static unsigned long messages[TASK_COUNT];
 
 static __attribute__((noinline)) void task_save(struct trap_frame *frame) {
@@ -72,6 +80,7 @@ void task_init(void (*second_entry)(void), void (*third_entry)(void)) {
     tasks[2].registers[2] = (unsigned long)__user_stack_top;
     tasks[2].sepc = (unsigned long)third_entry;
     capabilities[0][2] = (struct capability){CAP_TYPE_TASK, 2, CAP_RIGHT_CONTROL};
+    capabilities[2][3] = (struct capability){CAP_TYPE_TASK, 0, CAP_RIGHT_FAULT};
 }
 
 void task_yield(struct trap_frame *frame) {
@@ -91,6 +100,12 @@ int task_stop(struct trap_frame *frame) {
         }
         if ((receiving & (1U << task)) && receive_from[task] == current_task) {
             receiving &= ~(1U << task);
+            runnable |= 1U << task;
+            tasks[task].registers[10] = (unsigned long)-1;
+        }
+        if ((waiting_for_fault & (1U << task)) && fault_from[task] == current_task &&
+            !(pending_fault & (1U << current_task))) {
+            waiting_for_fault &= ~(1U << task);
             runnable |= 1U << task;
             tasks[task].registers[10] = (unsigned long)-1;
         }
@@ -201,5 +216,81 @@ int task_revoke(unsigned int task_capability, unsigned int slot) {
         runnable |= 1U << target;
         tasks[target].registers[10] = (unsigned long)-1;
     }
+    if ((waiting_for_fault & (1U << target)) && fault_slot[target] == slot) {
+        waiting_for_fault &= ~(1U << target);
+        runnable |= 1U << target;
+        tasks[target].registers[10] = (unsigned long)-1;
+    }
     return 0;
+}
+
+static int task_resolve_control(unsigned int slot, unsigned int right) {
+    if (slot >= CAP_COUNT) {
+        return -1;
+    }
+
+    const struct capability *capability = &capabilities[current_task][slot];
+    if (capability->type != CAP_TYPE_TASK ||
+        !(capability->rights & right)) {
+        return -1;
+    }
+    return capability->target;
+}
+
+static void task_report_fault(unsigned int task, unsigned int target) {
+    tasks[target].registers[10] = task;
+    tasks[target].registers[11] = faults[task].cause;
+    tasks[target].registers[12] = faults[task].program_counter;
+    tasks[target].registers[13] = faults[task].value;
+}
+
+int task_fault(struct trap_frame *frame) {
+    unsigned int faulted = current_task;
+    faults[faulted].cause = frame->scause;
+    faults[faulted].program_counter = frame->sepc;
+    faults[faulted].value = frame->stval;
+    pending_fault |= 1U << faulted;
+
+    for (unsigned int task = 0; task < TASK_COUNT; task++) {
+        if ((waiting_for_fault & (1U << task)) &&
+            fault_from[task] == faulted) {
+            waiting_for_fault &= ~(1U << task);
+            runnable |= 1U << task;
+            pending_fault &= ~(1U << faulted);
+            task_report_fault(faulted, task);
+            break;
+        }
+    }
+    return task_stop(frame);
+}
+
+int task_receive_fault(struct trap_frame *frame, unsigned int slot) {
+    int target = task_resolve_control(slot, CAP_RIGHT_FAULT);
+    if (target < 0) {
+        frame->registers[10] = (unsigned long)-1;
+        return 1;
+    }
+
+    unsigned int faulted = (unsigned int)target;
+    if (pending_fault & (1U << faulted)) {
+        frame->registers[10] = faulted;
+        frame->registers[11] = faults[faulted].cause;
+        frame->registers[12] = faults[faulted].program_counter;
+        frame->registers[13] = faults[faulted].value;
+        pending_fault &= ~(1U << faulted);
+        return 1;
+    }
+
+    unsigned int active = runnable | sending | receiving | waiting_for_fault;
+    if (!(active & (1U << faulted))) {
+        frame->registers[10] = (unsigned long)-1;
+        return 1;
+    }
+
+    task_save(frame);
+    fault_from[current_task] = faulted;
+    fault_slot[current_task] = slot;
+    waiting_for_fault |= 1U << current_task;
+    runnable &= ~(1U << current_task);
+    return task_next(frame);
 }

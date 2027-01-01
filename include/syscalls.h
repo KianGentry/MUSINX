@@ -8,6 +8,7 @@
 #define SYSCALL_RECEIVE 5
 #define SYSCALL_DELEGATE 6
 #define SYSCALL_REVOKE 7
+#define SYSCALL_FAULT 8
 
 long syscall_dispatch(unsigned long number, unsigned long argument);
 

@@ -99,6 +99,25 @@ static USER_TEXT long user_revoke(unsigned long task_capability,
     return (long)task_register;
 }
 
+static USER_TEXT long user_receive_fault(unsigned long slot) {
+    register unsigned long task __asm__("a0") = slot;
+    register unsigned long cause __asm__("a1");
+    register unsigned long program_counter __asm__("a2");
+    register unsigned long value __asm__("a3");
+    register unsigned long number __asm__("a7") = SYSCALL_FAULT;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(task), "=r"(cause), "=r"(program_counter), "=r"(value)
+        : "r"(number)
+        : "memory"
+    );
+    if (task == 0 && cause == 13 &&
+        program_counter != 0 && value == (unsigned long)__user_stack_top) {
+        return 0;
+    }
+    return -1;
+}
+
 static USER_TEXT void user_read_kernel_memory(void) {
     volatile unsigned long *kernel_word =
         (volatile unsigned long *)0x80200000UL;
@@ -190,6 +209,12 @@ static USER_TEXT void user_third(void) {
     if (user_send(2, 'E') != (unsigned long)-1) {
         user_read_kernel_memory();
     }
+    if (user_receive_fault(3) != 0) {
+        user_read_kernel_memory();
+    }
+    user_putchar('\n');
+    user_putchar('F');
+    user_putchar('\n');
     user_exit();
 }
 

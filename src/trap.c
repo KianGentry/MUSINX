@@ -18,15 +18,6 @@ static void stop_task(struct trap_frame *frame) {
     halt_scheduler();
 }
 
-static void report_trap(struct trap_frame *frame) {
-    console_write("scause: ");
-    console_write_hex(frame->scause);
-    console_write("sepc: ");
-    console_write_hex(frame->sepc);
-    console_write("stval: ");
-    console_write_hex(frame->stval);
-}
-
 void trap_handle(struct trap_frame *frame) {
 /*
     console_write("trap scause: ");
@@ -62,6 +53,10 @@ void trap_handle(struct trap_frame *frame) {
         } else if (number == SYSCALL_REVOKE) {
             frame->registers[10] = (unsigned long)task_revoke(
                 (unsigned int)argument, (unsigned int)frame->registers[11]);
+        } else if (number == SYSCALL_FAULT) {
+            if (!task_receive_fault(frame, (unsigned int)argument)) {
+                halt_scheduler();
+            }
         } else {
             frame->registers[10] = syscall_dispatch(number, argument);
         }
@@ -69,9 +64,9 @@ void trap_handle(struct trap_frame *frame) {
     }
 
     if (frame->scause == 12 || frame->scause == 13 || frame->scause == 15) {
-        console_write("kernel: task fault\n");
-        report_trap(frame);
-        stop_task(frame);
+        if (!task_fault(frame)) {
+            halt_scheduler();
+        }
         return;
     }
 
@@ -80,7 +75,12 @@ void trap_handle(struct trap_frame *frame) {
 
 void trap_unhandled(struct trap_frame *frame) {
     console_write("kernel: unexpected trap\n");
-    report_trap(frame);
+    console_write("scause: ");
+    console_write_hex(frame->scause);
+    console_write("sepc: ");
+    console_write_hex(frame->sepc);
+    console_write("stval: ");
+    console_write_hex(frame->stval);
 
     for (;;) {
         wfi();

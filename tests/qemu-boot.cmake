@@ -19,11 +19,8 @@ else()
         "MUSINX\n"
         "satp written\n"
         "entering user mode\nAC\n"
-        "B"
-        "kernel: task fault\n"
-        "scause: 0x000000000000000d\n"
-        "stval: 0x0000000080601000\n"
-        "D"
+        "BD\n"
+        "F\n"
         "kernel: no runnable tasks\n"
     )
 endif()

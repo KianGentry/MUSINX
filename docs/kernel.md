@@ -20,8 +20,10 @@ embedded board support. Physical hardware is not a supported target yet.
    revocation.
 4. The first task revokes a blocked delegated send and reads `0x80601000`,
    the physical address of the second stack. This address is unmapped for
-   user access. The handler stops the faulting task. The second task prints
-   `D` and exits. The kernel waits when no tasks remain.
+   user access. The kernel records the fault, stops the task and wakes its
+   supervisor. The supervisor receives the task, cause, program counter and
+   fault value in one trap return, validates them and prints `F`. The kernel
+   waits when no tasks remain.
 
 The entry code does not initialize `gp` or coordinate multiple harts. The
 current boot relies on the firmware/loader environment and is not a general
@@ -82,6 +84,12 @@ subset of the source rights. `SYSCALL_REVOKE` clears a controlled task's slot.
 If that slot caused the task to block, the kernel wakes it with `-1`. There is
 no task creation, copy argument support or recursive revocation yet.
 
+Task capabilities may carry `CAP_RIGHT_FAULT`. `SYSCALL_FAULT` blocks until
+the named task faults or returns an existing pending fault. It returns the
+task ID, cause, program counter and fault value in `a0` through `a3`. The
+kernel retains one fault record per task, so delivery needs no heap or queue.
+The calling task is responsible for stop or future restart policy.
+
 ## Traps
 
 [`trap_vector`](../src/entry/trap.s) uses `sscratch` to save the user stack
@@ -96,7 +104,7 @@ before the assembly restores registers and executes `sret`.
 | --- | --- |
 | 8 | Dispatch a user `ecall`; advance `sepc` by 4. |
 | 3 | Report the breakpoint and wait. |
-| 12, 13, 15 | Report the fault, stop the task and schedule another. |
+| 12, 13, 15 | Record the fault, stop the task, wake a fault waiter and schedule. |
 | Other | Report `scause`, `sepc`, and `stval`, then wait. |
 
 During supervisor execution `sscratch` is zero, supervisor and nested traps
@@ -118,6 +126,7 @@ The return value replaces `a0`.
 | 5 | `SYSCALL_RECEIVE`: receive through capability slot `a0` | Received word, `-1` on error |
 | 6 | `SYSCALL_DELEGATE`: copy `a0` through task capability `a1` into slot `a2` with rights `a3` | `0`, or `-1` on error |
 | 7 | `SYSCALL_REVOKE`: clear slot `a1` through task capability `a0` | `0`, or `-1` on error |
+| 8 | `SYSCALL_FAULT`: receive a fault through task capability `a0` | Task, cause, PC and value in `a0` through `a3` |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI
