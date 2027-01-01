@@ -32,6 +32,17 @@ static USER_TEXT void user_exit(void) {
     );
 }
 
+static USER_TEXT void user_yield(void) {
+    register unsigned long argument __asm__("a0") = 0;
+    register unsigned long number __asm__("a7") = SYSCALL_YIELD;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument)
+        : "r"(number)
+        : "memory"
+    );
+}
+
 static USER_TEXT unsigned long user_send(unsigned long slot, unsigned long message) {
     register unsigned long slot_register __asm__("a0") = slot;
     register unsigned long message_register __asm__("a1") = message;
@@ -55,6 +66,37 @@ static USER_TEXT unsigned long user_receive(unsigned long slot) {
         : "memory"
     );
     return argument;
+}
+
+static USER_TEXT long user_delegate(unsigned long source, unsigned long destination,
+    unsigned long destination_slot, unsigned long rights) {
+    register unsigned long source_register __asm__("a0") = source;
+    register unsigned long destination_register __asm__("a1") = destination;
+    register unsigned long slot_register __asm__("a2") = destination_slot;
+    register unsigned long rights_register __asm__("a3") = rights;
+    register unsigned long number __asm__("a7") = SYSCALL_DELEGATE;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(source_register)
+        : "r"(destination_register), "r"(slot_register),
+          "r"(rights_register), "r"(number)
+        : "memory"
+    );
+    return (long)source_register;
+}
+
+static USER_TEXT long user_revoke(unsigned long task_capability,
+    unsigned long capability_slot) {
+    register unsigned long task_register __asm__("a0") = task_capability;
+    register unsigned long slot_register __asm__("a1") = capability_slot;
+    register unsigned long number __asm__("a7") = SYSCALL_REVOKE;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(task_register)
+        : "r"(slot_register), "r"(number)
+        : "memory"
+    );
+    return (long)task_register;
 }
 
 static USER_TEXT void user_read_kernel_memory(void) {
@@ -110,6 +152,16 @@ static USER_TEXT void user_first(void) {
     user_putchar((char)user_receive(1));
     user_putchar('\n');
 
+    if (user_delegate(0, 2, 2, CAP_RIGHT_RECEIVE) != -1 ||
+        user_delegate(0, 2, 2, CAP_RIGHT_SEND) != 0 ||
+        user_delegate(0, 2, 2, CAP_RIGHT_SEND) != -1) {
+        user_read_kernel_memory();
+    }
+    user_yield();
+    if (user_revoke(2, 2) != 0 || user_revoke(2, 2) != -1) {
+        user_read_kernel_memory();
+    }
+
     volatile unsigned long *other_stack = (volatile unsigned long *)__user_stack_top;
     (void)*other_stack;
     user_putchar('!');
@@ -122,6 +174,7 @@ static USER_TEXT void user_second(void) {
     user_check_stack('B');
     user_putchar((char)user_receive(0));
     user_putchar((char)user_receive(1));
+    user_putchar((char)user_receive(1));
     user_exit();
 }
 
@@ -131,6 +184,12 @@ static USER_TEXT void user_third(void) {
     user_check_stack('C');
     user_send(0, 'B');
     user_send(1, 'C');
+    if (user_send(2, 'D') != 0) {
+        user_read_kernel_memory();
+    }
+    if (user_send(2, 'E') != (unsigned long)-1) {
+        user_read_kernel_memory();
+    }
     user_exit();
 }
 

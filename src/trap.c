@@ -53,6 +53,15 @@ void trap_handle(struct trap_frame *frame) {
             if (!task_receive(frame, (unsigned int)argument)) {
                 halt_scheduler();
             }
+        } else if (number == SYSCALL_DELEGATE) {
+            frame->registers[10] = (unsigned long)task_delegate(
+                (unsigned int)argument,
+                (unsigned int)frame->registers[11],
+                (unsigned int)frame->registers[12],
+                (unsigned int)frame->registers[13]);
+        } else if (number == SYSCALL_REVOKE) {
+            frame->registers[10] = (unsigned long)task_revoke(
+                (unsigned int)argument, (unsigned int)frame->registers[11]);
         } else {
             frame->registers[10] = syscall_dispatch(number, argument);
         }

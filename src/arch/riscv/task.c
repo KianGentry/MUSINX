@@ -8,8 +8,8 @@ struct capability {
 };
 
 static struct trap_frame tasks[TASK_COUNT];
-static const struct capability capabilities[TASK_COUNT][CAP_COUNT] = {
-    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND},
+static struct capability capabilities[TASK_COUNT][CAP_COUNT] = {
+    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND | CAP_RIGHT_DELEGATE},
      {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
     {{CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_RECEIVE},
      {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
@@ -22,6 +22,8 @@ static unsigned int sending;
 static unsigned int receiving;
 static unsigned int send_to[TASK_COUNT];
 static unsigned int receive_from[TASK_COUNT];
+static unsigned int send_slot[TASK_COUNT];
+static unsigned int receive_slot[TASK_COUNT];
 static unsigned long messages[TASK_COUNT];
 
 static __attribute__((noinline)) void task_save(struct trap_frame *frame) {
@@ -69,6 +71,7 @@ void task_init(void (*second_entry)(void), void (*third_entry)(void)) {
     tasks[1].sepc = (unsigned long)second_entry;
     tasks[2].registers[2] = (unsigned long)__user_stack_top;
     tasks[2].sepc = (unsigned long)third_entry;
+    capabilities[0][2] = (struct capability){CAP_TYPE_TASK, 2, CAP_RIGHT_CONTROL};
 }
 
 void task_yield(struct trap_frame *frame) {
@@ -112,6 +115,7 @@ int task_send(struct trap_frame *frame, unsigned int slot, unsigned long message
 
     task_save(frame);
     messages[current_task] = message;
+    send_slot[current_task] = slot;
     send_to[current_task] = target;
     sending |= 1U << current_task;
     runnable &= ~(1U << current_task);
@@ -134,8 +138,68 @@ int task_receive(struct trap_frame *frame, unsigned int slot) {
     }
 
     task_save(frame);
+    receive_slot[current_task] = slot;
     receive_from[current_task] = source;
     receiving |= 1U << current_task;
     runnable &= ~(1U << current_task);
     return task_next(frame);
+}
+
+int task_delegate(unsigned int source, unsigned int destination_capability,
+    unsigned int destination_slot, unsigned int rights) {
+    int endpoint = task_capability(source, CAP_RIGHT_DELEGATE);
+    if (endpoint < 0 || destination_capability >= CAP_COUNT ||
+        destination_slot >= CAP_COUNT || rights == 0 ||
+        (rights & ~capabilities[current_task][source].rights) ||
+        (rights & CAP_RIGHT_CONTROL)) {
+        return -1;
+    }
+
+    const struct capability *destination =
+        &capabilities[current_task][destination_capability];
+    unsigned int active = runnable | sending | receiving;
+    if (destination->type != CAP_TYPE_TASK ||
+        !(destination->rights & CAP_RIGHT_CONTROL) ||
+        !(active & (1U << destination->target)) ||
+        capabilities[destination->target][destination_slot].type != CAP_TYPE_EMPTY) {
+        return -1;
+    }
+
+    capabilities[destination->target][destination_slot] =
+        (struct capability){CAP_TYPE_ENDPOINT, (unsigned char)endpoint,
+        (unsigned char)(rights & ~CAP_RIGHT_CONTROL)};
+    return 0;
+}
+
+int task_revoke(unsigned int task_capability, unsigned int slot) {
+    if (task_capability >= CAP_COUNT || slot >= CAP_COUNT) {
+        return -1;
+    }
+
+    const struct capability *destination =
+        &capabilities[current_task][task_capability];
+    unsigned int active = runnable | sending | receiving;
+    if (destination->type != CAP_TYPE_TASK ||
+        !(destination->rights & CAP_RIGHT_CONTROL) ||
+        !(active & (1U << destination->target))) {
+        return -1;
+    }
+
+    unsigned int target = destination->target;
+    if (capabilities[target][slot].type == CAP_TYPE_EMPTY) {
+        return -1;
+    }
+    capabilities[target][slot] = (struct capability){0};
+
+    if ((sending & (1U << target)) && send_slot[target] == slot) {
+        sending &= ~(1U << target);
+        runnable |= 1U << target;
+        tasks[target].registers[10] = (unsigned long)-1;
+    }
+    if ((receiving & (1U << target)) && receive_slot[target] == slot) {
+        receiving &= ~(1U << target);
+        runnable |= 1U << target;
+        tasks[target].registers[10] = (unsigned long)-1;
+    }
+    return 0;
 }

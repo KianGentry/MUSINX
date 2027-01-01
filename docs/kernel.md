@@ -15,12 +15,13 @@ embedded board support. Physical hardware is not a supported target yet.
    `kernel_main`.
 2. [`kernel_main`](../src/main.c) prints the banner, installs `trap_vector` in
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
-3. `sret` enters the first user task. The tasks check their stacks, then
-   exchange `A` and `B` using blocking IPC and print the received values.
-4. After `AC`, the first task reads `0x80601000`, the physical address of the
-   second stack. This address is unmapped for user access. The handler
-   stops the faulting task. The second task resumes, prints `B` and exits. The
-   kernel waits in a `wfi` loop when no tasks remain.
+3. `sret` enters the first user task. The tasks check their stacks, exchange
+   `A`, `B` and `C` through capability slots, then test delegation and
+   revocation.
+4. The first task revokes a blocked delegated send and reads `0x80601000`,
+   the physical address of the second stack. This address is unmapped for
+   user access. The handler stops the faulting task. The second task prints
+   `D` and exits. The kernel waits when no tasks remain.
 
 The entry code does not initialize `gp` or coordinate multiple harts. The
 current boot relies on the firmware/loader environment and is not a general
@@ -68,12 +69,18 @@ runnable tasks remain.
 
 `SYSCALL_SEND` and `SYSCALL_RECEIVE` take an endpoint capability slot and
 transfer one machine word. Each task has a fixed four-slot capability table.
-The kernel checks the capability type, send or receive right, and endpoint
-liveness before resolving the internal target task. A call blocks if that
-target has not issued the opposite operation. Invalid slots, wrong rights and
-stopped endpoints return `-1`. Tasks blocked on a peer receive `-1` when that
-peer stops. There is no capability delegation, revocation, task creation or
-copy argument support yet.
+The table contains typed endpoint and task capabilities. The kernel checks
+capability type, rights and target liveness before resolving an internal task.
+A call blocks if the endpoint target has not issued the opposite operation.
+Invalid slots, wrong rights and stopped endpoints return `-1`. Tasks blocked
+on a peer receive `-1` when that peer stops.
+
+An endpoint capability with `CAP_RIGHT_DELEGATE` may be copied into an empty
+destination slot. A task capability with `CAP_RIGHT_CONTROL` identifies the
+destination task. Requested send, receive and delegation rights must be a
+subset of the source rights. `SYSCALL_REVOKE` clears a controlled task's slot.
+If that slot caused the task to block, the kernel wakes it with `-1`. There is
+no task creation, copy argument support or recursive revocation yet.
 
 ## Traps
 
@@ -109,6 +116,8 @@ The return value replaces `a0`.
 | 3 | `SYSCALL_EXIT`: stop the calling task | Does not return |
 | 4 | `SYSCALL_SEND`: send `a1` through capability slot `a0` | `0` after delivery, `-1` on error |
 | 5 | `SYSCALL_RECEIVE`: receive through capability slot `a0` | Received word, `-1` on error |
+| 6 | `SYSCALL_DELEGATE`: copy `a0` through task capability `a1` into slot `a2` with rights `a3` | `0`, or `-1` on error |
+| 7 | `SYSCALL_REVOKE`: clear slot `a1` through task capability `a0` | `0`, or `-1` on error |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI

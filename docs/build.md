@@ -43,19 +43,24 @@ configuration. Run `check` before invoking `ctest` directly.
 
 [qemu-boot.cmake](../tests/qemu-boot.cmake) runs QEMU with `-machine virt`,
 `-nographic`, and the built ELF. It checks, in order, for the kernel banner,
-paging activation, `ACB` from blocking IPC between three user tasks, and a page
-fault (`scause=13`, `stval=0x80601000`).
+paging activation, capability-routed IPC output, and a page fault (`scause=13`,
+`stval=0x80601000`).
 
 The first task deliberately reads the physical stack address of the second.
 Before that, the tasks use private capability slots and exchange `A`, `B` and
 `C` through capability slots using blocking send and receive. The first task
 also verifies rejection of wrong rights, empty slots and out-of-range slots.
-The first task faults after printing `C`. The handler stops that task, the
-second task prints `B`, then the remaining tasks exit. The kernel reports that
-no tasks remain and waits indefinitely, so the test expects QEMU to time out
-after five seconds. An early QEMU exit or missing output fails the test. This
-checks task switching, both IPC wait orders, endpoint addressing, isolation,
-fault containment and task exit, not preemption or other hardware.
+It delegates an attenuated endpoint to the third task, rejects an
+over-privileged and duplicate transfer, revokes the delegated slot, and checks
+that a second send blocked on that slot wakes with `-1`.
+The third task delivers `D`, then blocks sending `E`. The first task revokes
+the delegated slot and deliberately faults. The second task prints `D`, then
+all remaining tasks exit. The kernel reports that no tasks remain and waits
+indefinitely, so the test expects QEMU to time out after five seconds. An
+early QEMU exit or missing output fails the test. This checks task switching,
+both IPC wait orders, endpoint addressing, capability delegation, blocked
+revocation, isolation, fault containment and task exit, not preemption or
+other hardware.
 
 The `.bss` test boots a separate image that fills `.bss` with nonzero bytes,
 enters the normal startup code, and checks that every byte is zero without
