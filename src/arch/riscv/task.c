@@ -1,7 +1,21 @@
 #include "arch/riscv/task.h"
 #include "arch/riscv/paging.h"
 
+struct capability {
+    unsigned char type;
+    unsigned char target;
+    unsigned char rights;
+};
+
 static struct trap_frame tasks[TASK_COUNT];
+static const struct capability capabilities[TASK_COUNT][CAP_COUNT] = {
+    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND},
+     {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
+    {{CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_RECEIVE},
+     {CAP_TYPE_ENDPOINT, 2, CAP_RIGHT_RECEIVE}},
+    {{CAP_TYPE_ENDPOINT, 1, CAP_RIGHT_SEND},
+     {CAP_TYPE_ENDPOINT, 0, CAP_RIGHT_SEND}},
+};
 static unsigned int current_task;
 static unsigned int runnable = (1U << TASK_COUNT) - 1;
 static unsigned int sending;
@@ -31,6 +45,21 @@ static __attribute__((noinline)) int task_next(struct trap_frame *frame) {
         return 1;
     }
     return 0;
+}
+
+static int task_capability(unsigned int slot, unsigned int right) {
+    if (slot >= CAP_COUNT) {
+        return -1;
+    }
+
+    const struct capability *capability = &capabilities[current_task][slot];
+    unsigned int active = runnable | sending | receiving;
+    if (capability->type != CAP_TYPE_ENDPOINT ||
+        !(capability->rights & right) ||
+        !(active & (1U << capability->target))) {
+        return -1;
+    }
+    return capability->target;
 }
 
 void task_init(void (*second_entry)(void), void (*third_entry)(void)) {
@@ -66,12 +95,13 @@ int task_stop(struct trap_frame *frame) {
     return task_next(frame);
 }
 
-int task_send(struct trap_frame *frame, unsigned int target, unsigned long message) {
-    if (target >= TASK_COUNT || target == current_task ||
-        !((runnable | sending | receiving) & (1U << target))) {
+int task_send(struct trap_frame *frame, unsigned int slot, unsigned long message) {
+    int endpoint = task_capability(slot, CAP_RIGHT_SEND);
+    if (endpoint < 0) {
         frame->registers[10] = (unsigned long)-1;
         return 1;
     }
+    unsigned int target = (unsigned int)endpoint;
     if ((receiving & (1U << target)) && receive_from[target] == current_task) {
         receiving &= ~(1U << target);
         runnable |= 1U << target;
@@ -88,12 +118,13 @@ int task_send(struct trap_frame *frame, unsigned int target, unsigned long messa
     return task_next(frame);
 }
 
-int task_receive(struct trap_frame *frame, unsigned int source) {
-    if (source >= TASK_COUNT || source == current_task ||
-        !((runnable | sending | receiving) & (1U << source))) {
+int task_receive(struct trap_frame *frame, unsigned int slot) {
+    int endpoint = task_capability(slot, CAP_RIGHT_RECEIVE);
+    if (endpoint < 0) {
         frame->registers[10] = (unsigned long)-1;
         return 1;
     }
+    unsigned int source = (unsigned int)endpoint;
     if ((sending & (1U << source)) && send_to[source] == current_task) {
         sending &= ~(1U << source);
         runnable |= 1U << source;

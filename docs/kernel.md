@@ -66,12 +66,14 @@ Scheduling is cooperative and single hart. Tasks cannot be created. A task
 stops after `SYSCALL_EXIT` or a user page fault. The kernel halts when no
 runnable tasks remain.
 
-`SYSCALL_SEND` and `SYSCALL_RECEIVE` rendezvous with an explicit task ID and
-transfer one machine word. A call blocks if that peer has not issued the
-opposite operation. Invalid or stopped task IDs return `-1`. Tasks blocked on
-a peer receive `-1` when that peer stops. There are no buffers, queues, task
-creation or copy arguments yet. Task IDs are direct global names and currently
-grant access to every valid peer, so the kernel has no endpoint permissions.
+`SYSCALL_SEND` and `SYSCALL_RECEIVE` take an endpoint capability slot and
+transfer one machine word. Each task has a fixed four-slot capability table.
+The kernel checks the capability type, send or receive right, and endpoint
+liveness before resolving the internal target task. A call blocks if that
+target has not issued the opposite operation. Invalid slots, wrong rights and
+stopped endpoints return `-1`. Tasks blocked on a peer receive `-1` when that
+peer stops. There is no capability delegation, revocation, task creation or
+copy argument support yet.
 
 ## Traps
 
@@ -105,8 +107,8 @@ The return value replaces `a0`.
 | 1 | `SYSCALL_PUTCHAR`: write the character in `a0` | `0` |
 | 2 | `SYSCALL_YIELD`: switch to the other task | `0` when resumed |
 | 3 | `SYSCALL_EXIT`: stop the calling task | Does not return |
-| 4 | `SYSCALL_SEND`: send `a1` to task `a0` | `0` after delivery, `-1` on error |
-| 5 | `SYSCALL_RECEIVE`: receive one word from task `a0` | Received word, `-1` on error |
+| 4 | `SYSCALL_SEND`: send `a1` through capability slot `a0` | `0` after delivery, `-1` on error |
+| 5 | `SYSCALL_RECEIVE`: receive through capability slot `a0` | Received word, `-1` on error |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI

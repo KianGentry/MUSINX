@@ -47,8 +47,9 @@ paging activation, `ACB` from blocking IPC between three user tasks, and a page
 fault (`scause=13`, `stval=0x80601000`).
 
 The first task deliberately reads the physical stack address of the second.
-Before that, the tasks address each other explicitly and exchange `A`, `B` and
-`C` with blocking send and receive.
+Before that, the tasks use private capability slots and exchange `A`, `B` and
+`C` through capability slots using blocking send and receive. The first task
+also verifies rejection of wrong rights, empty slots and out-of-range slots.
 The first task faults after printing `C`. The handler stops that task, the
 second task prints `B`, then the remaining tasks exit. The kernel reports that
 no tasks remain and waits indefinitely, so the test expects QEMU to time out

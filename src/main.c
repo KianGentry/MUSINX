@@ -32,21 +32,21 @@ static USER_TEXT void user_exit(void) {
     );
 }
 
-static USER_TEXT unsigned long user_send(unsigned long target, unsigned long message) {
-    register unsigned long target_register __asm__("a0") = target;
+static USER_TEXT unsigned long user_send(unsigned long slot, unsigned long message) {
+    register unsigned long slot_register __asm__("a0") = slot;
     register unsigned long message_register __asm__("a1") = message;
     register unsigned long number __asm__("a7") = SYSCALL_SEND;
     __asm__ volatile(
         "ecall"
-        : "+r"(target_register)
+        : "+r"(slot_register)
         : "r"(message_register), "r"(number)
         : "memory"
     );
-    return target_register;
+    return slot_register;
 }
 
-static USER_TEXT unsigned long user_receive(unsigned long source) {
-    register unsigned long argument __asm__("a0") = source;
+static USER_TEXT unsigned long user_receive(unsigned long slot) {
+    register unsigned long argument __asm__("a0") = slot;
     register unsigned long number __asm__("a7") = SYSCALL_RECEIVE;
     __asm__ volatile(
         "ecall"
@@ -101,8 +101,13 @@ static USER_TEXT void user_first(void) {
     volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
     *marker = 'A';
     user_check_stack('A');
-    user_send(1, 'A');
-    user_putchar((char)user_receive(2));
+    user_send(0, 'A');
+    if (user_receive(0) != (unsigned long)-1 ||
+        user_receive(2) != (unsigned long)-1 ||
+        user_receive(CAP_COUNT) != (unsigned long)-1) {
+        user_read_kernel_memory();
+    }
+    user_putchar((char)user_receive(1));
     user_putchar('\n');
 
     volatile unsigned long *other_stack = (volatile unsigned long *)__user_stack_top;
@@ -116,7 +121,7 @@ static USER_TEXT void user_second(void) {
     *marker = 'B';
     user_check_stack('B');
     user_putchar((char)user_receive(0));
-    user_putchar((char)user_receive(2));
+    user_putchar((char)user_receive(1));
     user_exit();
 }
 
@@ -124,8 +129,8 @@ static USER_TEXT void user_third(void) {
     volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
     *marker = 'C';
     user_check_stack('C');
-    user_send(1, 'B');
-    user_send(0, 'C');
+    user_send(0, 'B');
+    user_send(1, 'C');
     user_exit();
 }
 
