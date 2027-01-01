@@ -3,10 +3,10 @@
 ## Scope
 
 MUSINX is an RV64 supervisor-mode prototype for QEMU `virt` and SBI firmware.
-It demonstrates paging, two fixed cooperative user tasks, console output and a
-protection fault. It has no preemption, IPC, dynamic task lifecycle, allocator,
-timer or interrupt dispatch, device discovery, RV32 or embedded board support.
-Physical hardware is not a supported target yet.
+It demonstrates paging, three fixed cooperative user tasks, console output,
+endpoint IPC and a protection fault. It has no preemption, dynamic task
+lifecycle, allocator, timer or interrupt dispatch, device discovery, RV32 or
+embedded board support. Physical hardware is not a supported target yet.
 
 ## Boot
 
@@ -17,9 +17,9 @@ Physical hardware is not a supported target yet.
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
 3. `sret` enters the first user task. The tasks check their stacks, then
    exchange `A` and `B` using blocking IPC and print the received values.
-4. After `AB`, the first task reads `0x80601000`, the physical address of the
+4. After `AC`, the first task reads `0x80601000`, the physical address of the
    second stack. This address is unmapped for user access. The handler
-   stops the faulting task. The second task resumes and exits normally. The
+   stops the faulting task. The second task resumes, prints `B` and exits. The
    kernel waits in a `wfi` loop when no tasks remain.
 
 The entry code does not initialize `gp` or coordinate multiple harts. The
@@ -30,11 +30,11 @@ multi-hart startup path.
 
 [linker.ld](../linker.ld) places the kernel at `0x80200000`, reserves a 4 KiB
 kernel stack and an additional 16 KiB stack. It reserves one 4 KiB user text
-page and two 4 KiB physical user stack pages. The additional kernel stack is
+page and three 4 KiB physical user stack pages. The additional kernel stack is
 currently unused.
 The linker checks that the kernel and user regions fit the fixed mappings.
 
-[`paging_init`](../src/arch/riscv/paging.c) creates two Sv39 address spaces.
+[`paging_init`](../src/arch/riscv/paging.c) creates three Sv39 address spaces.
 They share kernel and user text mappings, each has its own user stack mapping.
 
 | Address range | Contents | Supervisor or user permissions |
@@ -47,28 +47,30 @@ They share kernel and user text mappings, each has its own user stack mapping.
 
 The linker aligns kernel code, read-only data and writable data to 4 KiB
 boundaries. The first two ranges exclude their end addresses. All mappings use
-4 KiB pages, user addresses outside the listed pages are unmapped. The first
-stack maps physical `0x80600000`, the second maps physical `0x80601000`.
+4 KiB pages, user addresses outside the listed pages are unmapped. The first stack maps physical `0x80600000`, the second maps physical
+`0x80601000`, and the third maps physical `0x80602000`.
 Both appear at virtual `0x80600000` in their respective address spaces.
 Switching `satp` is followed by `sfence.vma`.
 
 ## Tasks
 
-[`task.c`](../src/arch/riscv/task.c) stores registers and the return address for
-two fixed tasks. The first task starts directly, the second starts on the first
-yield. A yield saves the current trap frame, selects the next runnable task,
-restores its frame and activates its address space. Exit and user page faults
-clear the current task from the runnable mask before selecting another task.
-The tasks share read-only user code and have separate writable stacks.
+[`task.c`](../src/arch/riscv/task.c) stores registers and the return address
+for three fixed tasks. The first task starts directly, the others start when
+first scheduled. A yield saves the current trap frame, selects the next
+runnable task, restores its frame and activates its address space. Exit and
+user page faults clear the current task from the runnable mask before
+selecting another task. The tasks share read-only user code and have separate
+writable stacks.
 
 Scheduling is cooperative and single hart. Tasks cannot be created. A task
 stops after `SYSCALL_EXIT` or a user page fault. The kernel halts when no
 runnable tasks remain.
 
-`SYSCALL_SEND` and `SYSCALL_RECEIVE` rendezvous with the other fixed task and
-transfer one machine word. A call blocks if the peer has not issued the
-opposite operation. There are no buffers, queues, task identifiers, copy
-arguments or permissions yet.
+`SYSCALL_SEND` and `SYSCALL_RECEIVE` rendezvous with an explicit task ID and
+transfer one machine word. A call blocks if that peer has not issued the
+opposite operation. Invalid or stopped task IDs return `-1`. Tasks blocked on
+a peer receive `-1` when that peer stops. There are no buffers, queues, task
+creation, copy arguments or endpoint permissions yet.
 
 ## Traps
 
@@ -102,8 +104,8 @@ The return value replaces `a0`.
 | 1 | `SYSCALL_PUTCHAR`: write the character in `a0` | `0` |
 | 2 | `SYSCALL_YIELD`: switch to the other task | `0` when resumed |
 | 3 | `SYSCALL_EXIT`: stop the calling task | Does not return |
-| 4 | `SYSCALL_SEND`: send `a0` to the peer task | `0` after delivery |
-| 5 | `SYSCALL_RECEIVE`: receive one word from the peer task | Received word |
+| 4 | `SYSCALL_SEND`: send `a1` to task `a0` | `0` after delivery, `-1` on error |
+| 5 | `SYSCALL_RECEIVE`: receive one word from task `a0` | Received word, `-1` on error |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI

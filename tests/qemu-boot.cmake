@@ -18,10 +18,11 @@ else()
     set(expected_output
         "MUSINX\n"
         "satp written\n"
-        "entering user mode\nAB\n"
+        "entering user mode\nAC\n"
         "kernel: task fault\n"
         "scause: 0x000000000000000d\n"
         "stval: 0x0000000080601000\n"
+        "B"
         "kernel: no runnable tasks\n"
     )
 endif()

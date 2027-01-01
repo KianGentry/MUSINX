@@ -4,14 +4,18 @@
 #include "syscalls.h"
 #include "arch/riscv/task.h"
 
-static void stop_task(struct trap_frame *frame) {
-    if (task_stop(frame)) {
-        return;
-    }
+static void halt_scheduler(void) {
     console_write("kernel: no runnable tasks\n");
     for (;;) {
         wfi();
     }
+}
+
+static void stop_task(struct trap_frame *frame) {
+    if (task_stop(frame)) {
+        return;
+    }
+    halt_scheduler();
 }
 
 static void report_trap(struct trap_frame *frame) {
@@ -42,12 +46,12 @@ void trap_handle(struct trap_frame *frame) {
         } else if (number == SYSCALL_EXIT) {
             stop_task(frame);
         } else if (number == SYSCALL_SEND) {
-            if (!task_send(frame, argument)) {
-                stop_task(frame);
+            if (!task_send(frame, (unsigned int)argument, frame->registers[11])) {
+                halt_scheduler();
             }
         } else if (number == SYSCALL_RECEIVE) {
-            if (!task_receive(frame)) {
-                stop_task(frame);
+            if (!task_receive(frame, (unsigned int)argument)) {
+                halt_scheduler();
             }
         } else {
             frame->registers[10] = syscall_dispatch(number, argument);

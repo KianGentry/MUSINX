@@ -6,6 +6,8 @@ static unsigned int current_task;
 static unsigned int runnable = (1U << TASK_COUNT) - 1;
 static unsigned int sending;
 static unsigned int receiving;
+static unsigned int send_to[TASK_COUNT];
+static unsigned int receive_from[TASK_COUNT];
 static unsigned long messages[TASK_COUNT];
 
 static __attribute__((noinline)) void task_save(struct trap_frame *frame) {
@@ -31,11 +33,13 @@ static __attribute__((noinline)) int task_next(struct trap_frame *frame) {
     return 0;
 }
 
-void task_init(void (*second_entry)(void)) {
+void task_init(void (*second_entry)(void), void (*third_entry)(void)) {
     extern char __user_stack_top[];
 
     tasks[1].registers[2] = (unsigned long)__user_stack_top;
     tasks[1].sepc = (unsigned long)second_entry;
+    tasks[2].registers[2] = (unsigned long)__user_stack_top;
+    tasks[2].sepc = (unsigned long)third_entry;
 }
 
 void task_yield(struct trap_frame *frame) {
@@ -45,37 +49,61 @@ void task_yield(struct trap_frame *frame) {
 
 int task_stop(struct trap_frame *frame) {
     runnable &= ~(1U << current_task);
+    sending &= ~(1U << current_task);
+    receiving &= ~(1U << current_task);
+    for (unsigned int task = 0; task < TASK_COUNT; task++) {
+        if ((sending & (1U << task)) && send_to[task] == current_task) {
+            sending &= ~(1U << task);
+            runnable |= 1U << task;
+            tasks[task].registers[10] = (unsigned long)-1;
+        }
+        if ((receiving & (1U << task)) && receive_from[task] == current_task) {
+            receiving &= ~(1U << task);
+            runnable |= 1U << task;
+            tasks[task].registers[10] = (unsigned long)-1;
+        }
+    }
     return task_next(frame);
 }
 
-int task_send(struct trap_frame *frame, unsigned long message) {
-    unsigned int peer = 1 - current_task;
-    if (receiving & (1U << peer)) {
-        receiving &= ~(1U << peer);
-        runnable |= 1U << peer;
-        tasks[peer].registers[10] = message;
+int task_send(struct trap_frame *frame, unsigned int target, unsigned long message) {
+    if (target >= TASK_COUNT || target == current_task ||
+        !((runnable | sending | receiving) & (1U << target))) {
+        frame->registers[10] = (unsigned long)-1;
+        return 1;
+    }
+    if ((receiving & (1U << target)) && receive_from[target] == current_task) {
+        receiving &= ~(1U << target);
+        runnable |= 1U << target;
+        tasks[target].registers[10] = message;
         frame->registers[10] = 0;
         return 1;
     }
 
     task_save(frame);
     messages[current_task] = message;
+    send_to[current_task] = target;
     sending |= 1U << current_task;
     runnable &= ~(1U << current_task);
     return task_next(frame);
 }
 
-int task_receive(struct trap_frame *frame) {
-    unsigned int peer = 1 - current_task;
-    if (sending & (1U << peer)) {
-        sending &= ~(1U << peer);
-        runnable |= 1U << peer;
-        tasks[peer].registers[10] = 0;
-        frame->registers[10] = messages[peer];
+int task_receive(struct trap_frame *frame, unsigned int source) {
+    if (source >= TASK_COUNT || source == current_task ||
+        !((runnable | sending | receiving) & (1U << source))) {
+        frame->registers[10] = (unsigned long)-1;
+        return 1;
+    }
+    if ((sending & (1U << source)) && send_to[source] == current_task) {
+        sending &= ~(1U << source);
+        runnable |= 1U << source;
+        tasks[source].registers[10] = 0;
+        frame->registers[10] = messages[source];
         return 1;
     }
 
     task_save(frame);
+    receive_from[current_task] = source;
     receiving |= 1U << current_task;
     runnable &= ~(1U << current_task);
     return task_next(frame);
