@@ -43,15 +43,17 @@ configuration. Run `check` before invoking `ctest` directly.
 
 [qemu-boot.cmake](../tests/qemu-boot.cmake) runs QEMU with `-machine virt`,
 `-nographic`, and the built ELF. It checks, in order, for the kernel banner,
-paging activation, `ABABAB` from two user tasks, and a load page fault
-(`scause=13`, `stval=0x80601000`).
+paging activation, `AB` from blocking IPC between two user tasks, and a page
+fault (`scause=13`, `stval=0x80601000`).
 
 The first task deliberately reads the physical stack address of the second.
+Before that, the tasks exchange `A` and `B` with blocking send and receive.
 The fault handler stops only the first task. The second task then exits
 normally. The kernel reports that no tasks remain and waits indefinitely, so
 the test expects QEMU to time out after five seconds. An early QEMU exit or
-missing output fails the test. This checks task switching, isolation, fault
-containment and task exit, not preemption or other hardware.
+missing output fails the test. This checks task switching, both IPC wait
+orders, isolation, fault containment and task exit, not preemption or other
+hardware.
 
 The `.bss` test boots a separate image that fills `.bss` with nonzero bytes,
 enters the normal startup code, and checks that every byte is zero without

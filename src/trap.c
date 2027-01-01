@@ -41,6 +41,14 @@ void trap_handle(struct trap_frame *frame) {
             task_yield(frame);
         } else if (number == SYSCALL_EXIT) {
             stop_task(frame);
+        } else if (number == SYSCALL_SEND) {
+            if (!task_send(frame, argument)) {
+                stop_task(frame);
+            }
+        } else if (number == SYSCALL_RECEIVE) {
+            if (!task_receive(frame)) {
+                stop_task(frame);
+            }
         } else {
             frame->registers[10] = syscall_dispatch(number, argument);
         }

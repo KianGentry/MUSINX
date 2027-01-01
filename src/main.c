@@ -21,17 +21,6 @@ static USER_TEXT void user_putchar(char character) {
     );
 }
 
-static USER_TEXT void user_yield(void) {
-    register unsigned long argument __asm__("a0") = 0;
-    register unsigned long number __asm__("a7") = SYSCALL_YIELD;
-    __asm__ volatile(
-        "ecall"
-        : "+r"(argument)
-        : "r"(number)
-        : "memory"
-    );
-}
-
 static USER_TEXT void user_exit(void) {
     register unsigned long argument __asm__("a0") = 0;
     register unsigned long number __asm__("a7") = SYSCALL_EXIT;
@@ -41,6 +30,30 @@ static USER_TEXT void user_exit(void) {
         : "r"(argument), "r"(number)
         : "memory"
     );
+}
+
+static USER_TEXT unsigned long user_send(unsigned long message) {
+    register unsigned long argument __asm__("a0") = message;
+    register unsigned long number __asm__("a7") = SYSCALL_SEND;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument)
+        : "r"(number)
+        : "memory"
+    );
+    return argument;
+}
+
+static USER_TEXT unsigned long user_receive(void) {
+    register unsigned long argument __asm__("a0");
+    register unsigned long number __asm__("a7") = SYSCALL_RECEIVE;
+    __asm__ volatile(
+        "ecall"
+        : "=r"(argument)
+        : "r"(number)
+        : "memory"
+    );
+    return argument;
 }
 
 static USER_TEXT void user_read_kernel_memory(void) {
@@ -86,12 +99,9 @@ static USER_TEXT void user_check_stack(unsigned long expected) {
 static USER_TEXT void user_first(void) {
     volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
     *marker = 'A';
-
-    for (unsigned int i = 0; i < 3; i++) {
-        user_check_stack('A');
-        user_putchar('A');
-        user_yield();
-    }
+    user_check_stack('A');
+    user_send('A');
+    user_putchar((char)user_receive());
     user_putchar('\n');
 
     volatile unsigned long *other_stack = (volatile unsigned long *)__user_stack_top;
@@ -103,12 +113,9 @@ static USER_TEXT void user_first(void) {
 static USER_TEXT void user_second(void) {
     volatile unsigned long *marker = (volatile unsigned long *)__user_stack_bottom;
     *marker = 'B';
-
-    for (unsigned int i = 0; i < 3; i++) {
-        user_check_stack('B');
-        user_putchar('B');
-        user_yield();
-    }
+    user_check_stack('B');
+    user_putchar((char)user_receive());
+    user_send('B');
     user_exit();
 }
 

@@ -15,10 +15,10 @@ Physical hardware is not a supported target yet.
    `kernel_main`.
 2. [`kernel_main`](../src/main.c) prints the banner, installs `trap_vector` in
    `stvec`, initializes paging, and sets up the user stack and `sepc`.
-3. `sret` enters the first user task. The tasks take turns printing `A` and
-   `B`, checking that their stacks retain different values.
-4. After `ABABAB`, the first task reads `0x80601000`, the physical address of
-   the second stack. This address is unmapped for user access. The handler
+3. `sret` enters the first user task. The tasks check their stacks, then
+   exchange `A` and `B` using blocking IPC and print the received values.
+4. After `AB`, the first task reads `0x80601000`, the physical address of the
+   second stack. This address is unmapped for user access. The handler
    stops the faulting task. The second task resumes and exits normally. The
    kernel waits in a `wfi` loop when no tasks remain.
 
@@ -65,6 +65,11 @@ Scheduling is cooperative and single hart. Tasks cannot be created. A task
 stops after `SYSCALL_EXIT` or a user page fault. The kernel halts when no
 runnable tasks remain.
 
+`SYSCALL_SEND` and `SYSCALL_RECEIVE` rendezvous with the other fixed task and
+transfer one machine word. A call blocks if the peer has not issued the
+opposite operation. There are no buffers, queues, task identifiers, copy
+arguments or permissions yet.
+
 ## Traps
 
 [`trap_vector`](../src/entry/trap.s) uses `sscratch` to save the user stack
@@ -97,6 +102,8 @@ The return value replaces `a0`.
 | 1 | `SYSCALL_PUTCHAR`: write the character in `a0` | `0` |
 | 2 | `SYSCALL_YIELD`: switch to the other task | `0` when resumed |
 | 3 | `SYSCALL_EXIT`: stop the calling task | Does not return |
+| 4 | `SYSCALL_SEND`: send `a0` to the peer task | `0` after delivery |
+| 5 | `SYSCALL_RECEIVE`: receive one word from the peer task | Received word |
 | Other | Unknown syscall | `-1` |
 
 [`syscall_dispatch`](../src/syscalls.c) sends characters to the legacy SBI

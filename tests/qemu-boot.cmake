@@ -18,7 +18,7 @@ else()
     set(expected_output
         "MUSINX\n"
         "satp written\n"
-        "entering user mode\nABABAB\n"
+        "entering user mode\nAB\n"
         "kernel: task fault\n"
         "scause: 0x000000000000000d\n"
         "stval: 0x0000000080601000\n"
